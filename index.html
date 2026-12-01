@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>家計ノート</title>
-<meta name="app-build" content="1795590366">
+<meta name="app-build" content="1796079656">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="家計ノート">
@@ -1878,6 +1878,16 @@
   // 既に実データがあれば何もしない（冪等）。
   function autoApplyFixedCosts(){
     var mk = currentMonthKey();
+    // 過去に「記録した日」で入ってしまった固定費の日付を、引き落とし日に直す
+    data.ledger.slice().forEach(function(e){
+      if (!e.fixedCostId || !e.date || e._hidden || !canEditSplit(e.split || "")) return;
+      var f = data.fixedCosts.find(function(x){ return x.id === e.fixedCostId; });
+      var d = f ? Number(f.day||0) : 0; if (!(d >= 1)) return;
+      var m = e.date.slice(0,7), nd = m + "-" + ("0" + Math.min(d, calDaysIn(m))).slice(-2);
+      if (nd === e.date) return;
+      if (synced) { (e._priv ? privateLedgerCol() : db.collection("ledger")).doc(e.id).update({date: nd}).catch(dbErr); }
+      else { e.date = nd; }
+    });
     data.fixedCosts.filter(function(f){
       if ((f.frequency||"毎月") !== "毎月" || !(f.type === "invest" || f.accountId)) return false;
       if (f.startMonth && mk < f.startMonth) return false;
@@ -1886,9 +1896,12 @@
     }).forEach(function(f){
       var already = data.ledger.some(function(e){ return e.fixedCostId === f.id && e.date && e.date.slice(0,7) === mk; });
       if (already) return;
+      var fdDay = Number(f.day||0);
+      if (fdDay > new Date().getDate() && fdDay <= calDaysIn(mk)) return; // 引き落とし日が来るまでは見込み表示のまま
+      var fdDate = fdDay >= 1 ? mk + "-" + ("0" + Math.min(fdDay, calDaysIn(mk))).slice(-2) : todayStr();
       var asset = f.targetAssetId ? data.assets.find(function(a){ return a.id === f.targetAssetId; }) : null;
       var entry = {
-        date: todayStr(), type: f.type,
+        date: fdDate, type: f.type,
         category: f.category || f.name, subcategory: f.subcategory || "",
         amount: Number(f.amount||0), split: f.owner || "", payer: f.payer || "",
         accountId: f.accountId || "", targetAssetId: f.targetAssetId || "",
