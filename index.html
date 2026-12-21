@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>家計ノート</title>
-<meta name="app-build" content="1797581891">
+<meta name="app-build" content="1797836162">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="家計ノート">
@@ -507,11 +507,14 @@
       </div>
 
       <div class="card accent-sun" data-lgsub-pane="budget" id="budDashCard"><h3 id="budDashTitle">💰 今月の予算</h3><div id="budDash"></div></div>
-      <div class="card accent-sun" data-lgsub-pane="budget" id="minLivCard"><h3>🏠 最低生活費（毎月これだけは必要）</h3><div class="scope-bar" id="minLivScope"></div><div id="minLiv"></div></div>
+      <div class="card accent-sun" data-lgsub-pane="budget" id="minLivCard"><h3>🏠 最低生活費（毎月これだけは必要）</h3><div class="scope-bar" id="minLivScope"></div><div class="scope-bar" id="minLivOpt" style="margin-top:6px;"></div><div id="minLiv"></div></div>
       <div class="card accent-sun" data-lgsub-pane="budget" id="budgetCard">
         <h3>⚙️ 予算を決める</h3>
         <p class="stat-sub" style="margin-bottom:8px;">家族の分と自分の分の予算を決められます。超えそうなときは、家計簿のトップで知らせます。</p>
         <div class="scope-bar" id="budScopeBar"><button data-bs="家族">家族</button><button data-bs="夫">夫</button><button data-bs="妻">妻</button></div>
+        <div class="card" id="budAutoBox" style="margin:6px 0 10px;padding:10px;background:rgba(0,0,0,.03);box-shadow:none;"><div style="font-size:13px;font-weight:700;margin-bottom:6px;">📐 生活費から予算を自動で決める</div>
+          <div class="grid-2"><label class="field"><span>何の平均を基にする</span><select id="budBase"><option value="m">① 最低限（必須だけ）</option><option value="my">② ゆとりまで</option><option value="all">③ 贅沢まで（全部）</option></select></label><label class="field"><span>その何％にする</span><input type="number" id="budPct" inputmode="numeric" min="10" max="150" value="80"></label></div>
+          <p class="stat-sub" id="budPreview" style="margin:2px 0 8px;"></p><button class="ghost" id="budAutoApply" style="width:100%;">この条件で、予算の合計を設定する</button></div>
         <label class="field"><span>1か月の予算の合計（円・空欄＝設定しない）</span><input type="text" id="budTotal" data-comma="1" inputmode="numeric" placeholder="例）250,000" autocomplete="off"></label>
         <p class="stat-sub" style="margin:4px 0;">カテゴリごとの予算（任意）。「予算外」にチェックを入れたカテゴリ（旅行・帰省など）は、予算に数えません。</p>
         <div class="bd-grid" id="budCats"></div>
@@ -876,6 +879,7 @@
           <label class="field"><span>資産額に含めるもの</span><select id="fireAssetKind"><option value="invest_cash">現金・預金＋投資</option><option value="invest">投資のみ</option><option value="net">純資産全体</option></select></label>
         </div>
         <label class="field"><span>年間支出の出し方</span><select id="fireSpendBasis"><option value="pace">今年のペースで年換算</option><option value="avg3y">過去3年の平均（記録がある月だけ）</option><option value="all">記録している全期間の平均（記録がある月だけ）</option></select></label>
+        <label class="field"><span>年間支出に使う生活費（最低生活費の3段階）</span><select id="fireLevel"><option value="">家計簿の実績どおり（従来）</option><option value="m">① 最低限（必須だけ）</option><option value="my">② ゆとりまで（必須＋ゆとり）</option><option value="all">③ 贅沢まで（全部）</option></select></label>
         <button class="ghost" id="fireSyncBtn" style="width:100%; display:none; margin-bottom:8px;">今すぐ反映する</button>
         <p class="stat-sub" id="fireSyncInfo">資産・家計簿のデータを読み込み中…</p>
       </div>
@@ -1473,6 +1477,8 @@
         budSave: settings.budSave || {},
         sideFire: settings.sideFire || {},
         minLiving: settings.minLiving || {},
+        fireLevel: settings.fireLevel || "",
+        budAuto: settings.budAuto || {},
         goals: settings.goals || [],
         insLivAuto: settings.insLivAuto !== false,
         penAuto: settings.penAuto !== false,
@@ -1657,6 +1663,8 @@
           settings.budSave = (s && s.budSave && typeof s.budSave === "object") ? clone(s.budSave) : (settings.budSave || {});
           settings.sideFire = (s && s.sideFire && typeof s.sideFire === "object") ? clone(s.sideFire) : (settings.sideFire || {});
           settings.minLiving = (s && s.minLiving && typeof s.minLiving === "object") ? clone(s.minLiving) : (settings.minLiving || {});
+          settings.budAuto = (s && s.budAuto && typeof s.budAuto === "object") ? clone(s.budAuto) : (settings.budAuto || {});
+          settings.fireLevel = (s && typeof s.fireLevel === "string") ? s.fireLevel : (settings.fireLevel || "");
           settings.goals = (s && Array.isArray(s.goals)) ? clone(s.goals) : [];
           if (s && typeof s.insLivAuto === "boolean") settings.insLivAuto = s.insLivAuto;
           if (s && typeof s.penAuto === "boolean") settings.penAuto = s.penAuto;
@@ -3574,7 +3582,7 @@
 
   // ---------- FIRE: 資産・家計簿との連動 ----------
   function fireScopeMatch(scope, owner){ return scope === "全体" || owner === scope; }
-  var spendAvgInfo = "";
+  var spendAvgInfo = "", fireLevelUsed = false;
   function avgSpendMonths(){
     var now = new Date(), cur = currentMonthKey(), first = null;
     data.ledger.forEach(function(e){ if (e.date && e.type === "expense" && (first === null || e.date.slice(0,7) < first)) first = e.date.slice(0,7); });
@@ -3592,6 +3600,8 @@
     return pseudo.reduce(function(s,e){ return (scope === "全体" || e.split === "共通") ? s + e.amount : s; }, 0);
   }
   function annualSpendEstimate(scope){
+    if (settings.fireLevel) { var ml = minLivAnnual(settings.fireScope || "全体", settings.fireLevel); if (ml !== null && ml > 0) { spendAvgInfo = ""; fireLevelUsed = true; return ml; } }
+    fireLevelUsed = false;
     if (settings.fireSpendBasis === "avg3y" || settings.fireSpendBasis === "all") { var av = annualSpendAvg(scope); if (av !== null && av > 0) return av; }
     spendAvgInfo = "";
     var now = new Date();
@@ -3639,7 +3649,7 @@
     setField("fireAssets", r.assets, r.hasAssets);
     notes.push(r.hasAssets ? "現在の資産額：" + r.label + " " + yen(r.assets) + "（対象：" + r.scope + "）" : "資産が未登録のため、現在の資産額は手入力の値を使っています");
     setField("fireSpend", r.spend, r.spend > 0);
-    notes.push(r.spend > 0 ? "年間支出：" + yen(r.spend) + (spendAvgInfo ? "（過去の平均：" + spendAvgInfo + "の月平均×12。記録が選んだ期間に満たない場合は、ある分だけで計算）" : "（固定費＋今年の変動費を年換算）") : "支出の記録がないため、年間支出は手入力の値を使っています");
+    notes.push(fireLevelUsed ? "年間支出：" + yen(r.spend) + "（最低生活費の「" + ({m:"① 最低限",my:"② ゆとりまで",all:"③ 贅沢まで"}[settings.fireLevel]) + "」・直近12か月の平均）" : r.spend > 0 ? "年間支出：" + yen(r.spend) + (spendAvgInfo ? "（過去の平均：" + spendAvgInfo + "の月平均×12。記録が選んだ期間に満たない場合は、ある分だけで計算）" : "（固定費＋今年の変動費を年換算）") : "支出の記録がないため、年間支出は手入力の値を使っています");
     setField("fireSave", r.save, r.save > 0);
     notes.push(r.save > 0 ? "年間積立：" + yen(r.save) + "（投資資産の毎月積立額×12）" : "投資資産に毎月の積立額を入れると年間積立に反映されます");
     document.getElementById("fireSyncInfo").innerHTML = notes.join("<br>");
@@ -3649,6 +3659,7 @@
     document.getElementById("fireAutoSync").checked = auto;
     document.getElementById("fireScope").value = settings.fireScope || "全体";
     document.getElementById("fireSpendBasis").value = settings.fireSpendBasis || "pace";
+    document.getElementById("fireLevel").value = settings.fireLevel || "";
     document.getElementById("fireAssetKind").value = settings.fireAssetKind || "invest_cash";
     document.getElementById("fireSyncBtn").style.display = auto ? "none" : "block";
     if (!auto) {
@@ -3666,6 +3677,7 @@
     runFireWithSync();
   });
   document.getElementById("fireScope").addEventListener("change", function(){ updateFireSettings({ fireScope: this.value }); runFireWithSync(); });
+  document.getElementById("fireLevel").addEventListener("change", function(){ updateFireSettings({ fireLevel: this.value }); runFireWithSync(); });
   document.getElementById("fireSpendBasis").addEventListener("change", function(){ updateFireSettings({ fireSpendBasis: this.value }); runFireWithSync(); });
   document.getElementById("fireAssetKind").addEventListener("change", function(){ updateFireSettings({ fireAssetKind: this.value }); runFireWithSync(); });
   document.getElementById("fireSyncBtn").addEventListener("click", function(){ syncFireFromData(); runFire(); });
@@ -5683,25 +5695,32 @@
   })();
   var _rfSF = runFire; runFire = function(){ _rfSF.apply(this, arguments); try { renderSideFire(); } catch(e) { console.error(e); } };
 
-  // ---- 最低生活費 ----
-  var minLivScope = "家族", minLivOpen = {};
-  function minLivDefault(name, fixed){
+  // ---- 最低生活費（必須・ゆとり・贅沢の3段階） ----
+  var minLivScope = "家族", minLivOpen = {}, minLivSpan = 3, minLivUnit = "m";
+  var MLT = { m: "必須", y: "ゆとり", z: "贅沢" };
+  function minLivEssential(name, fixed){
     if (fixed) return !/サブスク|動画|配信|ジム|娯楽|趣味|音楽|ゲーム/.test(name || "");
     return /食|日用|光熱|水道|電気|ガス|通信|家賃|住居|住宅|交通|医療|保険|子|育児|教育|税|ローン|衛生|薬/.test(name || "") && !/外食|酒|嗜好|交際|娯楽|旅行/.test(name || "");
   }
-  function renderMinLiv(){
-    var host = document.getElementById("minLiv"); if (!host) return;
-    var me = myRole(), scopes = ["家族", me], sc = minLivScope;
-    if (scopes.indexOf(sc) < 0) sc = minLivScope = "家族";
-    document.getElementById("minLivScope").innerHTML = scopes.map(function(s){ return '<button data-mls="' + s + '"' + (s === sc ? ' class="active"' : '') + '>' + s + '</button>'; }).join("");
-    var ov = (settings.minLiving && settings.minLiving.ov) || {}, y = function(n){ return "¥" + Math.round(n).toLocaleString("en-US"); };
-    var on = function(key, name, fixed){ return ov[key] === undefined ? minLivDefault(name, fixed) : !!ov[key]; };
+  function minLivDefault(name, fixed){
+    if (minLivEssential(name, fixed)) return "m";
+    return /旅行|ブランド|高級|ジュエリー|ゴルフ|酒|嗜好|ギャンブル/.test(name || "") ? "z" : "y";
+  }
+  function minLivTier(v, name, fixed){
+    if (v === "m" || v === "y" || v === "z") return v;
+    if (v === true) return "m";
+    if (v === false) return minLivEssential(name, fixed) ? "y" : minLivDefault(name, fixed);
+    return minLivDefault(name, fixed);
+  }
+  function minLivCalc(sc, span){
+    var ov = (settings.minLiving && settings.minLiving.ov) || {};
     var fixedRows = (data.fixedCosts || []).filter(function(f){ return f.type === "expense" && (f.owner || "家族") === sc && !f._hidden; }).map(function(f){
       var a = Number(f.amount||0); a = (f.frequency || "毎月") === "毎月" ? a : a / 12;
-      return { key: "f:" + f.id, name: f.name || f.category || "固定費", amt: a };
+      var nm = f.name || f.category || "固定費", k = "f:" + f.id;
+      return { key: k, name: nm, amt: a, tier: minLivTier(ov[k], nm, true) };
     });
     var now = new Date(), cur = currentMonthKey(), months = [];
-    for (var i = 1; i <= 3; i++) { var d = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push(ym(d)); }
+    for (var i = 1; i <= span; i++) { var d = new Date(now.getFullYear(), now.getMonth() - i, 1); months.push(ym(d)); }
     var all = (data.ledger || []).filter(function(e){ return e.type === "expense" && e.date && !e.fixedCostId && !e.fixed && !e._hidden && !e.wasteful && canSeeSplit(e.split) && ownerOf(e) === sc; });
     var first = all.reduce(function(m,e){ return !m || e.date < m ? e.date : m; }, "");
     var use = months.filter(function(m){ return first && m >= first.slice(0,7); });
@@ -5710,60 +5729,124 @@
     var groups = {};
     all.forEach(function(e){ if (use.indexOf(e.date.slice(0,7)) < 0) return; var c = e.category || "その他"; (groups[c] = groups[c] || []).push(e); });
     var subOf = function(e){ return e.subcategory || "指定なし"; };
-    var entOn = function(e, c){ var k = "e:" + e.id; if (ov[k] !== undefined) return !!ov[k]; var sk = "s:" + c + "/" + subOf(e); if (ov[sk] !== undefined) return !!ov[sk]; return on("c:" + c, c, false); };
-    var tot = 0, totAll = 0;
-    fixedRows = fixedRows.map(function(r){ r.on = on(r.key, r.name, true); totAll += r.amt; if (r.on) tot += r.amt; return r; });
+    var entTier = function(e, c){
+      var k = "e:" + e.id; if (ov[k] !== undefined) return minLivTier(ov[k], c, false);
+      var sk = "s:" + c + "/" + subOf(e); if (ov[sk] !== undefined) return minLivTier(ov[sk], c, false);
+      return minLivTier(ov["c:" + c], c, false);
+    };
+    var tiers = { m: 0, y: 0, z: 0 };
+    fixedRows.forEach(function(r){ tiers[r.tier] += r.amt; });
     var varGroups = Object.keys(groups).map(function(c){
-      var es = groups[c].slice().sort(function(a,b){ return b.date.localeCompare(a.date); }), inc = 0, all_ = 0, n = 0;
-      es.forEach(function(e){ var a = Number(e.amount||0); all_ += a; if (entOn(e, c)) { inc += a; n++; } });
-      totAll += all_ / use.length; tot += inc / use.length;
-      return { name: c, es: es, inc: inc / use.length, n: n };
-    }).sort(function(a,b){ return b.inc - a.inc || b.es.length - a.es.length; });
+      var es = groups[c].slice().sort(function(a,b){ return b.date.localeCompare(a.date); }), tot = 0, cnt = { m: 0, y: 0, z: 0 };
+      es.forEach(function(e){ var a = Number(e.amount||0), t = entTier(e, c); e._t = t; cnt[t]++; tiers[t] += a / use.length; tot += a / use.length; });
+      return { name: c, es: es, tot: tot, cnt: cnt };
+    }).sort(function(a,b){ return b.tot - a.tot; });
+    return { fixedRows: fixedRows, varGroups: varGroups, tiers: tiers, use: use, basis: basis, subOf: subOf };
+  }
+  // FIREから使う：level = "m"(必須) / "my"(＋ゆとり) / "all"(＋贅沢)。年額を返す（記録がなければ null）
+  function minLivAnnual(fireScope, level){
+    var span = 12, own = fireScope === "全体" ? ["家族","夫","妻"] : (fireScope === "共通" ? ["家族"] : [fireScope]), sh = Number(settings.splitHusband == null ? 50 : settings.splitHusband) / 100, total = 0, any = false;
+    own.forEach(function(sc){
+      var c = minLivCalc(sc, span), t = c.tiers, v = t.m + (level === "my" || level === "all" ? t.y : 0) + (level === "all" ? t.z : 0);
+      if (c.fixedRows.length || c.varGroups.length) any = true;
+      total += v;
+    });
+    if (fireScope === "夫" || fireScope === "妻") {
+      var c2 = minLivCalc("家族", span), t2 = c2.tiers, v2 = t2.m + (level === "my" || level === "all" ? t2.y : 0) + (level === "all" ? t2.z : 0);
+      if (c2.fixedRows.length || c2.varGroups.length) any = true;
+      total += v2 * (fireScope === "夫" ? sh : 1 - sh);
+    }
+    return any ? total * 12 : null;
+  }
+  function renderMinLiv(){
+    var host = document.getElementById("minLiv"); if (!host) return;
+    var me = myRole(), scopes = ["家族", me], sc = minLivScope;
+    if (scopes.indexOf(sc) < 0) sc = minLivScope = "家族";
+    document.getElementById("minLivScope").innerHTML = scopes.map(function(s){ return '<button data-mls="' + s + '"' + (s === sc ? ' class="active"' : '') + '>' + s + '</button>'; }).join("");
+    var K = minLivUnit === "y" ? 12 : 1, UL = K === 12 ? "年" : "月";
+    document.getElementById("minLivOpt").innerHTML = [["m","月で見る"],["y","年で見る"]].map(function(x){ return '<button data-mlu="' + x[0] + '"' + (x[0] === minLivUnit ? ' class="active"' : '') + '>' + x[1] + '</button>'; }).join("") + [[3,"直近3か月"],[12,"直近12か月"]].map(function(x){ return '<button data-mlp="' + x[0] + '"' + (x[0] === minLivSpan ? ' class="active"' : '') + '>' + x[1] + '</button>'; }).join("");
+    var y = function(n){ return "¥" + Math.round(n).toLocaleString("en-US"); }, yk = function(n){ return y(n * K); };
+    var C = minLivCalc(sc, minLivSpan), T = C.tiers, subOf = C.subOf;
     var esc = function(t){ return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;"); };
-    var row = function(r){ return '<label style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:13px;' + (r.on ? '' : 'opacity:.5;') + '"><input type="checkbox" data-mlk="' + esc(r.key) + '"' + (r.on ? " checked" : "") + '><span style="flex:1;">' + esc(r.name) + '</span><span>' + y(r.amt) + '</span></label>'; };
-    var open_ = minLivOpen;
+    var sel = function(attr, val, cur, mixed){ return '<select ' + attr + '="' + esc(val) + '" style="width:auto;margin:0;padding:3px 6px;font-size:12px;">' + (mixed ? '<option value="" selected>混在</option>' : '') + ["m","y","z"].map(function(t){ return '<option value="' + t + '"' + (!mixed && cur === t ? " selected" : "") + '>' + MLT[t] + '</option>'; }).join("") + '</select>'; };
+    var tierOfList = function(list){ var s = {}; list.forEach(function(t){ s[t] = 1; }); var ks = Object.keys(s); return ks.length === 1 ? ks[0] : ""; };
+    var row = function(r){ return '<div style="display:flex;align-items:center;gap:8px;padding:5px 0;font-size:13px;"><span style="flex:1;">' + esc(r.name) + '</span><span>' + yk(r.amt) + '</span>' + sel("data-mlk", r.key, r.tier, false) + '</div>'; };
     var grow = function(g){
-      var isOpen = !!open_[g.name], st = g.n === 0 ? "none" : (g.n === g.es.length ? "all" : "some");
-      var h2 = '<div style="border-top:1px solid rgba(0,0,0,.06);"><div style="display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13px;' + (g.n === 0 ? 'opacity:.5;' : '') + '"><input type="checkbox" data-mlc="' + esc(g.name) + '"' + (st === "all" ? " checked" : "") + (st === "some" ? ' data-part="1"' : '') + '><button type="button" data-mlx="' + esc(g.name) + '" style="flex:1;text-align:left;background:none;border:0;font:inherit;color:inherit;padding:0;">' + (isOpen ? "▾ " : "▸ ") + esc(g.name) + ' <span style="opacity:.6;font-size:11px;">（' + g.n + '/' + g.es.length + '件）</span></button><span>' + y(g.inc) + '</span></div>';
+      var isOpen = !!minLivOpen[g.name], ct = tierOfList(g.es.map(function(e){ return e._t; }));
+      var h2 = '<div style="border-top:1px solid rgba(0,0,0,.06);"><div style="display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13px;"><button type="button" data-mlx="' + esc(g.name) + '" style="flex:1;text-align:left;background:none;border:0;font:inherit;color:inherit;padding:0;">' + (isOpen ? "▾ " : "▸ ") + esc(g.name) + ' <span style="opacity:.6;font-size:11px;">（' + g.es.length + '件）</span></button><span>' + yk(g.tot) + '</span>' + sel("data-mlc", g.name, ct, !ct) + '</div>';
       if (isOpen) { var subs = {}, order = []; g.es.forEach(function(e){ var sn = subOf(e); if (!subs[sn]) { subs[sn] = []; order.push(sn); } subs[sn].push(e); });
         h2 += '<div style="margin:0 0 6px 18px;">' + order.map(function(sn){
-          var list = subs[sn], cnt = list.filter(function(e){ return entOn(e, g.name); }).length, sum = list.reduce(function(a,e){ return a + Number(e.amount||0); }, 0);
-          return '<div style="display:flex;align-items:center;gap:8px;padding:5px 0 2px;font-size:12px;font-weight:700;"><input type="checkbox" data-mls2="' + esc(g.name + "/" + sn) + '"' + (cnt === list.length ? " checked" : "") + (cnt > 0 && cnt < list.length ? ' data-part="1"' : '') + '><span style="flex:1;">' + esc(sn) + ' <span style="font-weight:400;opacity:.6;">（' + cnt + '/' + list.length + '件）</span></span><span>' + y(sum) + '</span></div>'
-            + '<div style="margin-left:22px;">' + list.map(function(e){ var o = entOn(e, g.name); return '<label style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px;' + (o ? '' : 'opacity:.5;') + '"><input type="checkbox" data-mle="' + esc(e.id) + '"' + (o ? " checked" : "") + '><span style="flex:1;">' + esc(e.date.slice(5).replace("-","/")) + ' ' + esc(e.memo || e.subcategory || g.name) + '</span><span>' + y(e.amount) + '</span></label>'; }).join("") + '</div>'; }).join("") + '</div>'; }
+          var list = subs[sn], st = tierOfList(list.map(function(e){ return e._t; })), sum = list.reduce(function(a,e){ return a + Number(e.amount||0); }, 0);
+          return '<div style="display:flex;align-items:center;gap:8px;padding:5px 0 2px;font-size:12px;font-weight:700;"><span style="flex:1;">' + esc(sn) + ' <span style="font-weight:400;opacity:.6;">（' + list.length + '件）</span></span><span>' + y(sum) + '</span>' + sel("data-mls2", g.name + "/" + sn, st, !st) + '</div>'
+            + '<div style="margin-left:14px;">' + list.map(function(e){ return '<div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:12px;"><span style="flex:1;">' + esc(e.date.slice(5).replace("-","/")) + ' ' + esc(e.memo || e.subcategory || g.name) + '</span><span>' + y(e.amount) + '</span>' + sel("data-mle", e.id, e._t, false) + '</div>'; }).join("") + '</div>'; }).join("") + '</div>'; }
       return h2 + '</div>';
     };
     var cash = (data.assets || []).filter(function(a){ return a.type === "現金・預金" && !a._hidden && (sc === "家族" ? true : (a.owner === sc)); }).reduce(function(s,a){ return s + Number(a.amount||0); }, 0);
-    var h = '<div style="font-size:12px;opacity:.7;">' + sc + 'の、最低限の生活費（月）</div><div style="font-size:30px;font-weight:800;line-height:1.2;">' + y(tot) + '</div>'
-      + '<div class="stat-sub" style="margin:4px 0 10px;">今の支出の全部（' + y(totAll) + '）のうち、必要なものだけを足しています。' + (cash > 0 && tot > 0 ? '現金・預金 ' + y(cash) + ' で、収入がなくても約 ' + (cash / tot).toFixed(1) + 'か月 暮らせます。' : '') + '</div>';
-    h += '<div class="stat-sub" style="margin:0 0 6px;">ゆとりの分（外したもの）：' + y(Math.max(0, totAll - tot)) + '／月。ゆとりも入れると ' + y(totAll) + '。</div>';
-    h += '<div style="font-size:12px;font-weight:700;margin-top:6px;">固定費（毎月）</div>' + (fixedRows.length ? fixedRows.map(row).join("") : '<div class="stat-sub">固定費がありません。</div>');
-    h += '<div style="font-size:12px;font-weight:700;margin-top:10px;">普段の支出（直近' + basis + 'の合計 ÷ 月数・無駄遣い印は除く）</div><div class="stat-sub" style="margin-bottom:4px;">▸ を押すと、小カテゴリごと・1件ずつ「必須」を選べます（例：食費の中の、自炊の食材は必須・外食はゆとり）。</div>' + (varGroups.length ? varGroups.map(grow).join("") : '<div class="stat-sub">支出の記録がまだありません。</div>');
-    h += '<div class="stat-sub" style="margin-top:8px;">チェックを外すと、最低限に入れません（なくても暮らせるもの）。投資・貯金は含みません。</div>';
+    var t1 = T.m, t2 = T.m + T.y, t3 = T.m + T.y + T.z;
+    var h = '<div style="font-size:12px;opacity:.7;">' + sc + 'の生活費（' + UL + '）</div>'
+      + '<div style="display:grid;grid-template-columns:1fr auto;gap:2px 12px;font-size:14px;margin:4px 0 6px;"><b>① 最低限（必須だけ）</b><b style="font-size:20px;">' + yk(t1) + '</b><span>② ゆとりまで（必須＋ゆとり）</span><span style="font-size:16px;font-weight:700;">' + yk(t2) + '</span><span>③ 贅沢まで（全部）</span><span style="font-size:16px;font-weight:700;">' + yk(t3) + '</span></div>'
+      + '<div class="stat-sub" style="margin:0 0 10px;">各項目を「必須・ゆとり・贅沢」に分けた合計です。' + (cash > 0 && t1 > 0 ? '現金・預金 ' + y(cash) + ' で、収入がなくても最低限なら約 ' + (cash / t1).toFixed(1) + 'か月 暮らせます。' : '') + 'FIREの計算では、この3つから選べます。</div>';
+    h += '<div style="font-size:12px;font-weight:700;margin-top:6px;">固定費（毎月）</div>' + (C.fixedRows.length ? C.fixedRows.map(row).join("") : '<div class="stat-sub">固定費がありません。</div>');
+    h += '<div style="font-size:12px;font-weight:700;margin-top:10px;">普段の支出（直近' + C.basis + 'の平均' + (K === 12 ? '×12' : '') + '・無駄遣い印は除く）</div><div class="stat-sub" style="margin-bottom:4px;">▸ を押すと、小カテゴリごと・1件ずつ選べます（例：食費の中の、自炊の食材は必須・外食はゆとり・高い外食は贅沢）。</div>' + (C.varGroups.length ? C.varGroups.map(grow).join("") : '<div class="stat-sub">支出の記録がまだありません。</div>');
+    h += '<div class="stat-sub" style="margin-top:8px;">投資・貯金は含みません。</div>';
     host.innerHTML = h;
-    host.querySelectorAll('[data-part="1"]').forEach(function(x){ x.indeterminate = true; });
   }
   (function(){
     var bar = document.getElementById("minLivScope"), host = document.getElementById("minLiv");
     if (bar) bar.addEventListener("click", function(ev){ var b = ev.target.closest("[data-mls]"); if (b) { minLivScope = b.dataset.mls; renderMinLiv(); } });
+    var opt = document.getElementById("minLivOpt");
+    if (opt) opt.addEventListener("click", function(ev){ var u = ev.target.closest("[data-mlu]"), p2 = ev.target.closest("[data-mlp]"); if (u) minLivUnit = u.dataset.mlu; else if (p2) minLivSpan = Number(p2.dataset.mlp); else return; renderMinLiv(); });
     if (host) host.addEventListener("click", function(ev){ var b = ev.target.closest("[data-mlx]"); if (b) { var n = b.getAttribute("data-mlx"); minLivOpen[n] = !minLivOpen[n]; renderMinLiv(); } });
     if (host) host.addEventListener("change", function(ev){
-      var t = ev.target, sg = t && t.getAttribute("data-mls2"), k = t && t.getAttribute("data-mlk"), c = t && t.getAttribute("data-mlc"), e = t && t.getAttribute("data-mle");
+      var t = ev.target, v = t && t.value; if (!t || !t.getAttribute || !/^[myz]$/.test(v || "")) return;
+      var sg = t.getAttribute("data-mls2"), k = t.getAttribute("data-mlk"), c = t.getAttribute("data-mlc"), e = t.getAttribute("data-mle");
       var ml = settings.minLiving || {}; ml = { ov: Object.assign({}, ml.ov) };
-      if (k) ml.ov[k] = t.checked;
-      else if (e) ml.ov["e:" + e] = t.checked;
+      if (k) ml.ov[k] = v;
+      else if (e) ml.ov["e:" + e] = v;
       else if (sg) {
-        ml.ov["s:" + sg] = t.checked;
+        ml.ov["s:" + sg] = v;
         (data.ledger || []).forEach(function(x){ if (((x.category || "その他") + "/" + (x.subcategory || "指定なし")) === sg) delete ml.ov["e:" + x.id]; });
       }
       else if (c) {
-        ml.ov["c:" + c] = t.checked;
+        ml.ov["c:" + c] = v;
+        Object.keys(ml.ov).forEach(function(q){ if (q.indexOf("s:" + c + "/") === 0) delete ml.ov[q]; });
         (data.ledger || []).forEach(function(x){ if ((x.category || "その他") === c) delete ml.ov["e:" + x.id]; });
       } else return;
-      settings.minLiving = ml; persistSettings(); renderMinLiv();
+      settings.minLiving = ml; persistSettings(); renderMinLiv(); try { runFireWithSync(); } catch(x) {}
     });
   })();
   var _raML = renderAll; renderAll = function(){ _raML.apply(this, arguments); try { renderMinLiv(); } catch(e) { console.error(e); } };
   var _sbML = showLgSub; showLgSub = function(name){ _sbML.apply(this, arguments); if (name === "budget") { try { renderMinLiv(); } catch(e) {} } };
+
+  // ---- 生活費から予算を決める ----
+  function budAutoCfg(){ var a = settings.budAuto || {}; return { base: /^(m|my|all)$/.test(a.base || "") ? a.base : "all", pct: Number(a.pct) > 0 ? Number(a.pct) : 80 }; }
+  function budAutoValue(sc){
+    var c = budAutoCfg(), T = minLivCalc(sc, 12).tiers, mo = T.m + (c.base !== "m" ? T.y : 0) + (c.base === "all" ? T.z : 0);
+    return { monthly: mo, total: Math.round(mo * c.pct / 100 / 1000) * 1000 };
+  }
+  function renderBudAuto(){
+    var bx = document.getElementById("budAutoBox"); if (!bx) return;
+    var c = budAutoCfg(), b = document.getElementById("budBase"), p = document.getElementById("budPct");
+    if (document.activeElement !== b) b.value = c.base;
+    if (document.activeElement !== p) p.value = c.pct;
+    var v = budAutoValue(budScope || "家族"), names = { m: "① 最低限", my: "② ゆとりまで", all: "③ 贅沢まで" };
+    document.getElementById("budPreview").textContent = (budScope || "家族") + "の" + names[c.base] + "は、直近12か月の平均で月 ¥" + Math.round(v.monthly).toLocaleString("en-US") + "。その" + c.pct + "％ → 予算 ¥" + v.total.toLocaleString("en-US") + "（千円単位）";
+  }
+  (function(){
+    var b = document.getElementById("budBase"), p = document.getElementById("budPct"), ap = document.getElementById("budAutoApply"); if (!b) return;
+    var save = function(){ var pc = Math.max(10, Math.min(150, Number(p.value) || 80)); settings.budAuto = { base: b.value, pct: pc }; persistSettings(); renderBudAuto(); };
+    b.addEventListener("change", save); p.addEventListener("change", save);
+    p.addEventListener("input", function(){ clearTimeout(p._t); p._t = setTimeout(save, 600); });
+    ap.addEventListener("click", function(){
+      save(); var sc = budScope || "家族", v = budAutoValue(sc);
+      if (!(v.total > 0)) { showToast("生活費の記録が足りないので、計算できません"); return; }
+      var cur = clone(budgetOf(sc)); cur.total = v.total; setBudget(sc, cur);
+      try { renderBudgetEditor(); renderHome(); } catch(e) {}
+      showToast(sc + "の予算を ¥" + v.total.toLocaleString("en-US") + " に設定しました");
+    });
+  })();
+  var _rbeA = renderBudgetEditor; renderBudgetEditor = function(){ _rbeA.apply(this, arguments); try { renderBudAuto(); } catch(e) { console.error(e); } };
+  var _raBA = renderAll; renderAll = function(){ _raBA.apply(this, arguments); try { renderBudAuto(); } catch(e) {} };
 
   // ---- 資産額を隠す／表示するボタン ----
   (function(){
