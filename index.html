@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>家計ノート</title>
-<meta name="app-build" content="1797920969">
+<meta name="app-build" content="1797930719">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="家計ノート">
@@ -5795,6 +5795,8 @@
   function entryTier(e){
     if (e.type !== "expense") return "";
     if (e.tier === "m" || e.tier === "y" || e.tier === "z") return e.tier;
+    var fid0 = e.fixedCostId || ((e.fixed && String(e.id || "").indexOf("fx_") === 0) ? String(e.id).slice(3) : "");
+    if (fid0) { var fc0 = data.fixedCosts.find(function(x){ return x.id === fid0; }); if (fc0 && (fc0.tier === "m" || fc0.tier === "y" || fc0.tier === "z")) return fc0.tier; }
     var c = e.category || "その他", fixed = !!(e.fixedCostId || e.fixed), td = tierDef(c, e.subcategory || "");
     if (td) return td;
     if (e.wasteful) return "z";
@@ -5835,7 +5837,32 @@
   var _rcsT = renderCategorySettings; renderCategorySettings = function(){ _rcsT.apply(this, arguments); try { renderTierDefaults(); } catch(e) { console.error(e); } };
 
   // ---- 区分ごとの金額と割合のページ ----
-  var tierPeriod = "m0", tierScope = "全体", tierOpen = {};
+  var tierPeriod = "m0", tierScope = "全体", tierOpen = {}, tierActs = [], tierLastT = null;
+  function tsel(i, cur){
+    return '<select data-act="' + i + '" style="width:auto;margin:0;padding:3px 6px;font-size:12px;">' + ["m","y","z"].map(function(t){ return '<option value="' + t + '"' + (t === cur ? " selected" : "") + '>' + TIER_NAME[t] + '</option>'; }).join("") + '</select>';
+  }
+  function tierClearExplicit(list){
+    list.forEach(function(e){
+      var fid = e.fixedCostId || ((e.fixed && String(e.id || "").indexOf("fx_") === 0) ? String(e.id).slice(3) : "");
+      if (fid) { var fc = data.fixedCosts.find(function(x){ return x.id === fid; }); if (fc && fc.tier) updateFixedCost(fid, { tier: "" }); }
+      else if (e.tier && e.id && !e._hidden && canEditSplit(e.split || "")) updateLedgerEntry(e, { tier: "" });
+    });
+  }
+  function tierMove(a, nt){
+    if (a.kind === "ent") { updateLedgerEntry(a.e, { tier: nt }); return; }
+    if (a.kind === "fix") { updateFixedCost(a.fid, { tier: nt }); return; }
+    var td = Object.assign({}, settings.tierDefaults), list = [];
+    if (a.kind === "cat") {
+      var other = ["m","y","z"].some(function(tt){ return tt !== a.t && tierLastT && tierLastT[tt].cats[a.c]; });
+      if (!other) { td[a.c] = nt; Object.keys(td).forEach(function(k){ if (k.indexOf(a.c + "/") === 0) delete td[k]; }); }
+      else Object.keys(a.cd.es).forEach(function(s){ td[a.c + "/" + s] = nt; });
+      Object.keys(a.cd.es).forEach(function(s){ list = list.concat(a.cd.es[s]); });
+    } else { td[a.c + "/" + a.s] = nt; list = a.cd.es[a.s] || []; }
+    settings.tierDefaults = td; persistSettings();
+    tierClearExplicit(list);
+    renderTierPage(); try { renderLedger(); } catch(e) {}
+    showToast("「" + TIER_NAME[nt] + "」に振り分けました");
+  }
   function tierMonths(p){
     var now = new Date(), y = now.getFullYear(), m = now.getMonth() + 1, out = [];
     var mk = function(yy, mm){ while (mm < 1) { mm += 12; yy--; } return yy + "-" + (mm < 10 ? "0" + mm : mm); };
@@ -5861,10 +5888,11 @@
       if (e._hidden || !canSeeSplit(e.split || "")) { hidden += a; total += a; return; }
       var t = entryTier(e) || "y"; total += a; T[t].n += a;
       var c = e.category || "その他", s = e.subcategory || "指定なし";
-      T[t].cats[c] = T[t].cats[c] || { n: 0, subs: {} };
-      T[t].cats[c].n += a; T[t].cats[c].subs[s] = (T[t].cats[c].subs[s] || 0) + a;
+      T[t].cats[c] = T[t].cats[c] || { n: 0, subs: {}, es: {} };
+      T[t].cats[c].n += a; T[t].cats[c].subs[s] = (T[t].cats[c].subs[s] || 0) + a; (T[t].cats[c].es[s] = T[t].cats[c].es[s] || []).push(e);
     });
     if (!total) { body.innerHTML = '<p class="empty">この期間の支出の記録がありません</p>'; return; }
+    tierActs = []; tierLastT = T;
     var shown = total - hidden, nm = months.length;
     var COL = { m: "#2E7D6B", y: "#E0A100", z: "#D9503F" };
     var pct = function(v){ var p = shown ? v / shown * 100 : 0; return (p > 0 && p < 1) ? "<1%" : Math.round(p) + "%"; };
@@ -5887,9 +5915,27 @@
       if (!cats.length) h += '<p class="stat-sub">この区分の支出はありません</p>';
       cats.forEach(function(c){
         var k = t + "/" + c, open = !!tierOpen[k], cd = T[t].cats[c];
-        h += '<div data-tkey="' + esc(k) + '" style="display:flex;gap:8px;padding:6px 0;font-size:13px;cursor:pointer;"><span style="flex:1;">' + (open ? "▾ " : "▸ ") + esc(c) + '</span><b>' + yen(cd.n) + '</b><small class="stat-sub" style="width:40px;text-align:right;">' + pct(cd.n) + '</small></div>';
+        var ia = tierActs.push({ kind: "cat", t: t, c: c, cd: cd }) - 1;
+        h += '<div style="display:flex;align-items:center;gap:8px;padding:6px 0;font-size:13px;"><span data-tkey="' + esc(k) + '" style="flex:1;cursor:pointer;">' + (open ? "▾ " : "▸ ") + esc(c) + '</span><b>' + yen(cd.n) + '</b><small class="stat-sub" style="width:36px;text-align:right;">' + pct(cd.n) + '</small>' + tsel(ia, t) + '</div>';
         if (open) Object.keys(cd.subs).sort(function(a,b){ return cd.subs[b] - cd.subs[a]; }).forEach(function(s){
-          h += '<div style="display:flex;gap:8px;padding:2px 0 2px 18px;font-size:12px;color:var(--sub);"><span style="flex:1;">' + esc(s) + '</span><span>' + yen(cd.subs[s]) + '</span></div>';
+          var sk = k + "/" + s, sopen = !!tierOpen[sk], isub = tierActs.push({ kind: "sub", t: t, c: c, s: s, cd: cd }) - 1;
+          h += '<div style="display:flex;align-items:center;gap:8px;padding:3px 0 3px 16px;font-size:12px;"><span data-tkey="' + esc(sk) + '" style="flex:1;cursor:pointer;color:var(--sub);">' + (sopen ? "▾ " : "▸ ") + esc(s) + '</span><span>' + yen(cd.subs[s]) + '</span>' + tsel(isub, t) + '</div>';
+          if (sopen) {
+            var es = cd.es[s] || [], fx = {}, man = [];
+            es.forEach(function(e){
+              var fid = e.fixedCostId || ((e.fixed && String(e.id || "").indexOf("fx_") === 0) ? String(e.id).slice(3) : "");
+              if (fid) { fx[fid] = fx[fid] || { fid: fid, name: (e.memo || s).replace(/（固定費・自動）$/, ""), amt: 0, e: e }; fx[fid].amt += Number(e.amount || 0); } else man.push(e);
+            });
+            Object.keys(fx).forEach(function(fid){
+              var f = fx[fid], ie = tierActs.push({ kind: "fix", t: t, fid: fid }) - 1;
+              h += '<div style="display:flex;align-items:center;gap:8px;padding:3px 0 3px 32px;font-size:11.5px;"><span style="flex:1;">' + esc(f.name) + ' <span class="stat-sub">（固定費）</span></span><span>' + yen(f.amt) + '</span>' + tsel(ie, t) + '</div>';
+            });
+            man.sort(function(a,b){ return (b.date || "").localeCompare(a.date || ""); }).slice(0, 40).forEach(function(e){
+              var can = !e._hidden && canEditSplit(e.split || ""), ie = can ? tierActs.push({ kind: "ent", t: t, e: e }) - 1 : -1;
+              h += '<div style="display:flex;align-items:center;gap:8px;padding:3px 0 3px 32px;font-size:11.5px;"><span style="flex:1;">' + esc((e.date || "").slice(5).replace("-","/")) + ' ' + esc(e.memo || s) + '</span><span>' + yen(e.amount) + '</span>' + (can ? tsel(ie, t) : '') + '</div>';
+            });
+            if (man.length > 40) h += '<p class="stat-sub" style="padding-left:32px;">新しい順に40件まで表示しています。</p>';
+          }
         });
       });
       h += '</div>';
@@ -5903,6 +5949,7 @@
     if (!pb) return;
     pb.addEventListener("click", function(ev){ var b = ev.target.closest("button"); if (!b) return; tierPeriod = b.dataset.tp; renderTierPage(); });
     sb.addEventListener("click", function(ev){ var b = ev.target.closest("button"); if (!b) return; tierScope = b.dataset.ts; renderTierPage(); });
+    bd.addEventListener("change", function(ev){ var el = ev.target, i = el.getAttribute && el.getAttribute("data-act"); if (i === null || i === undefined) return; var a = tierActs[Number(i)]; if (!a || !el.value || el.value === a.t) return; tierMove(a, el.value); });
     bd.addEventListener("click", function(ev){ var r = ev.target.closest("[data-tkey]"); if (!r) return; var k = r.getAttribute("data-tkey"); tierOpen[k] = !tierOpen[k]; renderTierPage(); });
   })();
   var _swTier = switchTab; switchTab = function(n){ _swTier.apply(this, arguments); if (n === "tier") { try { renderTierPage(); } catch(e) { console.error(e); } } };
