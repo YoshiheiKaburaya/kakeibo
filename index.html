@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>家計ノート</title>
-<meta name="app-build" content="1797930719">
+<meta name="app-build" content="1797937641">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="家計ノート">
@@ -1624,15 +1624,16 @@
           privLedgerArr.forEach(function(e){
             if (!e.date || (e.type !== "expense" && e.type !== "income")) return;
             var month = e.date.slice(0,7);
-            var key = [month, e.type, e.category||"", e.split||""].join("|");
+            var tr = e.type === "expense" ? entryTier(e) : "";
+            var key = [month, e.type, e.category||"", e.split||"", tr].join("|");
             var id = hiddenDocId(key);
-            if (!want[id]) want[id] = { owner: myUserId, month: month, type: e.type, category: e.category||"", split: e.split||"", amount: 0 };
+            if (!want[id]) want[id] = { owner: myUserId, month: month, type: e.type, category: e.category||"", split: e.split||"", tier: tr, amount: 0 };
             want[id].amount += Number(e.amount||0);
           });
         }
         Object.keys(want).forEach(function(id){
           var cur = ownHiddenDocs[id];
-          if (!cur || Number(cur.amount) !== want[id].amount) db.collection("hiddenTotals").doc(id).set(want[id]).catch(function(){});
+          if (!cur || Number(cur.amount) !== want[id].amount || (cur.tier || "") !== (want[id].tier || "")) db.collection("hiddenTotals").doc(id).set(want[id]).catch(function(){});
         });
         Object.keys(ownHiddenDocs).forEach(function(id){
           if (!want[id]) db.collection("hiddenTotals").doc(id).delete().catch(function(){});
@@ -1646,7 +1647,7 @@
           if (v && v.owner === myUserId) { ownHiddenDocs[d.id] = v; return; }
           if (!v || !v.month) return;
           hiddenOthers.push({ id: "hid_" + d.id, _priv: false, _hidden: true, date: v.month + "-01", type: v.type, category: v.category,
-            subcategory: "", amount: Number(v.amount||0), split: v.split || "", payer: "", memo: "🔒 非公開分の合計" });
+            subcategory: "", amount: Number(v.amount||0), split: v.split || "", payer: "", tier: v.tier || "", memo: "🔒 非公開分の合計" });
         });
         hiddenLoaded = true; mergeLedger(); reconcileHidden();
       }, function(){ hiddenLoaded = true; });
@@ -5830,7 +5831,7 @@
     box.addEventListener("change", function(ev){
       var k = ev.target && ev.target.getAttribute("data-tdk"); if (k === null) return;
       var td = Object.assign({}, settings.tierDefaults); if (ev.target.value) td[k] = ev.target.value; else delete td[k];
-      settings.tierDefaults = td; persistSettings(); renderTierDefaults();
+      settings.tierDefaults = td; persistSettings(); renderTierDefaults(); try { if (window.reconcileHiddenNow) window.reconcileHiddenNow(); } catch(e) {}
       try { renderLedger(); } catch(e) {}
     });
   })();
@@ -5858,7 +5859,7 @@
       else Object.keys(a.cd.es).forEach(function(s){ td[a.c + "/" + s] = nt; });
       Object.keys(a.cd.es).forEach(function(s){ list = list.concat(a.cd.es[s]); });
     } else { td[a.c + "/" + a.s] = nt; list = a.cd.es[a.s] || []; }
-    settings.tierDefaults = td; persistSettings();
+    settings.tierDefaults = td; persistSettings(); try { if (window.reconcileHiddenNow) window.reconcileHiddenNow(); } catch(e) {}
     tierClearExplicit(list);
     renderTierPage(); try { renderLedger(); } catch(e) {}
     showToast("「" + TIER_NAME[nt] + "」に振り分けました");
@@ -5967,7 +5968,7 @@
     }
     return keys.length ? keys : [cur];
   }
-  // 家族・夫・妻ごとの、1か月あたりの平均（区分別・カテゴリ別）。非公開の分は区分が分からないのでゆとりに入れる
+  // 家族・夫・妻ごとの、1か月あたりの平均（区分別・カテゴリ別）。相手の分も、画面に出さないだけで、区分どおりに計算に入れる
   function tierCalc(span){
     var keys = tierSpanKeys(String(span || "12")), res = {};
     ["家族","夫","妻"].forEach(function(o){ res[o] = { m: 0, y: 0, z: 0, by: { m: {}, y: {}, z: {} } }; });
@@ -5975,8 +5976,7 @@
       monthEntries(mk).forEach(function(e){
         if (e.type !== "expense") return;
         var o = ownerOf(e), a = Number(e.amount || 0) / keys.length;
-        var hid = e._hidden || !canSeeSplit(e.split || "");
-        var t = hid ? "y" : (entryTier(e) || "y"), c = hid ? "（非公開）" : (e.category || "その他");
+        var t = entryTier(e) || "y", c = e.category || "その他";
         res[o][t] += a; res[o].by[t][c] = (res[o].by[t][c] || 0) + a;
       });
     });
