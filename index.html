@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>家計ノート</title>
-<meta name="app-build" content="1797937641">
+<meta name="app-build" content="1797994992">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="家計ノート">
@@ -467,6 +467,7 @@
           <button data-bdtype="income">収入</button>
           <button data-bdtype="invest">投資</button>
         </div>
+        <div class="scope-bar" id="bdModeBar" style="margin-top:8px;"><button data-bdmode="cat" class="active">カテゴリ別</button><button data-bdmode="tier">必須・ゆとり・贅沢別</button></div>
         <div id="bdSummary" style="margin-top:14px;"></div>
         <div class="chart-box" style="height:230px; margin:10px 0 14px;"><canvas id="chartBreakdown"></canvas></div>
         <div class="bar-list" id="expenseBreakdown"><p class="empty">まだ記録がありません</p></div>
@@ -5883,18 +5884,18 @@
     if (first0) { var mf = months.filter(function(mk){ return mk >= first0; }); if (mf.length) months = mf; }
     months.forEach(function(mk){ all = all.concat(monthEntries(mk)); });
     all = all.filter(function(e){ return e.type === "expense" && (tierScope === "全体" || ownerOf(e) === tierScope); });
-    var T = { m: { n: 0, cats: {} }, y: { n: 0, cats: {} }, z: { n: 0, cats: {} } }, hidden = 0, total = 0;
+    var T = { m: { n: 0, cats: {}, hid: 0 }, y: { n: 0, cats: {}, hid: 0 }, z: { n: 0, cats: {}, hid: 0 } }, hidden = 0, total = 0;
     all.forEach(function(e){
       var a = Number(e.amount || 0);
-      if (e._hidden || !canSeeSplit(e.split || "")) { hidden += a; total += a; return; }
       var t = entryTier(e) || "y"; total += a; T[t].n += a;
+      if (e._hidden || !canSeeSplit(e.split || "")) { hidden += a; T[t].hid += a; return; }
       var c = e.category || "その他", s = e.subcategory || "指定なし";
       T[t].cats[c] = T[t].cats[c] || { n: 0, subs: {}, es: {} };
       T[t].cats[c].n += a; T[t].cats[c].subs[s] = (T[t].cats[c].subs[s] || 0) + a; (T[t].cats[c].es[s] = T[t].cats[c].es[s] || []).push(e);
     });
     if (!total) { body.innerHTML = '<p class="empty">この期間の支出の記録がありません</p>'; return; }
     tierActs = []; tierLastT = T;
-    var shown = total - hidden, nm = months.length;
+    var shown = total, nm = months.length;
     var COL = { m: "#2E7D6B", y: "#E0A100", z: "#D9503F" };
     var pct = function(v){ var p = shown ? v / shown * 100 : 0; return (p > 0 && p < 1) ? "<1%" : Math.round(p) + "%"; };
     var esc = function(t){ return String(t).replace(/&/g,"&amp;").replace(/</g,"&lt;"); };
@@ -5913,7 +5914,8 @@
       var cats = Object.keys(T[t].cats).sort(function(a,b){ return T[t].cats[b].n - T[t].cats[a].n; });
       h += '<div style="margin-top:16px;border-top:1px solid var(--line,#eee);padding-top:12px;"><div style="display:flex;align-items:baseline;gap:8px;"><b style="font-size:15px;color:' + COL[t] + ';">' + TIER_NAME[t] + '</b><span style="font-size:20px;font-weight:800;">' + yen(T[t].n) + '</span><span class="stat-sub" style="margin-left:auto;">' + pct(T[t].n) + '</span></div>';
       if (nm > 1) h += '<p class="stat-sub" style="margin:2px 0 6px;">1か月あたり 約' + yen(T[t].n / nm) + '</p>';
-      if (!cats.length) h += '<p class="stat-sub">この区分の支出はありません</p>';
+      if (!cats.length && !T[t].hid) h += '<p class="stat-sub">この区分の支出はありません</p>';
+      if (T[t].hid) h += '<div style="display:flex;gap:8px;padding:6px 0;font-size:13px;"><span style="flex:1;">🔒 相手の分（内訳は非表示）</span><b>' + yen(T[t].hid) + '</b><small class="stat-sub" style="width:36px;text-align:right;">' + pct(T[t].hid) + '</small></div>';
       cats.forEach(function(c){
         var k = t + "/" + c, open = !!tierOpen[k], cd = T[t].cats[c];
         var ia = tierActs.push({ kind: "cat", t: t, c: c, cd: cd }) - 1;
@@ -5941,7 +5943,7 @@
       });
       h += '</div>';
     });
-    if (hidden) h += '<p class="stat-sub" style="margin-top:12px;">相手の非公開の分 ' + yen(hidden) + ' は、区分に入れていません（上の合計・割合にも入っていません）。</p>';
+    if (hidden) h += '<p class="stat-sub" style="margin-top:12px;">相手の分 ' + yen(hidden) + ' も、区分ごとの合計に入れています。内訳は表示していません。</p>';
     if (months.indexOf(currentMonthKey()) >= 0) h += '<p class="stat-sub" style="margin-top:8px;">今月分は、固定費の見込みも含んでいます。</p>';
     body.innerHTML = h;
   }
@@ -6054,6 +6056,78 @@
     });
   })();
   var _rbeT = renderBudgetEditor; renderBudgetEditor = function(){ _rbeT.apply(this, arguments); try { renderBudAuto(); } catch(e) { console.error(e); } };
+
+  // ---- グラフ：区分別（必須・ゆとり・贅沢）----
+  var bdMode = "cat";
+  try { var _bm = localStorage.getItem("kakeibo_bd_mode"); if (_bm === "tier") bdMode = "tier"; } catch(e) {}
+  var bdTierOpen = {};
+  function renderBreakdownTier(){
+    var COL = { m: "#2E7D6B", y: "#E0A100", z: "#D9503F" }, OWN = { "家族": "#12B3A0", "夫": "#FF6B5B", "妻": "#8C7EDB" };
+    var entries = cursorEntries(navCursor).filter(function(e){ return e.type === "expense" && (breakdownScope === "全体" || ownerOf(e) === breakdownScope); });
+    var T = { m: { n: 0, cats: {}, hid: 0 }, y: { n: 0, cats: {}, hid: 0 }, z: { n: 0, cats: {}, hid: 0 } }, total = 0, hid = 0;
+    entries.forEach(function(e){
+      var a = Number(e.amount || 0), t = entryTier(e) || "y"; total += a; T[t].n += a;
+      if (e._hidden || !canSeeSplit(e.split || "")) { T[t].hid += a; hid += a; return; }
+      var c = e.category || "その他"; T[t].cats[c] = (T[t].cats[c] || 0) + a;
+    });
+    var pct = function(v){ if (!total) return "0%"; var p = v / total * 100; return (p > 0 && p < 1) ? "<1%" : Math.round(p) + "%"; };
+    var esc = function(x){ return String(x).replace(/&/g,"&amp;").replace(/</g,"&lt;"); };
+    var scopeTxt = breakdownScope === "全体" ? "全体の" : breakdownScope + "の";
+    var sh = '<div class="bd-total"><span class="bd-total-label">' + scopeTxt + '支出の合計</span><span class="bd-total-val">' + yen(total) + '</span></div>';
+    sh += '<div class="bd-own-bar" style="height:20px;">' + ["m","y","z"].filter(function(t){ return T[t].n > 0; }).map(function(t){ return '<div style="flex:' + T[t].n + ';background:' + COL[t] + ';"></div>'; }).join("") + '</div>';
+    sh += '<div class="bd-own-legend">' + ["m","y","z"].map(function(t){ return '<span><i style="background:' + COL[t] + '"></i>' + TIER_NAME[t] + ' ' + yen(T[t].n) + '<small>（' + pct(T[t].n) + '）</small></span>'; }).join("") + '</div>';
+    if (hid) sh += '<p class="stat-sub" style="margin-top:6px;">相手の分 ' + yen(hid) + ' も区分に入れています。内訳は表示していません。</p>';
+    document.getElementById("bdSummary").innerHTML = sh;
+    var el = document.getElementById("expenseBreakdown"), hint = document.getElementById("breakdownHint");
+    if (!total) { el.innerHTML = '<p class="empty">' + (breakdownScope === "全体" ? "" : breakdownScope + "の") + '支出の記録がありません</p>'; hint.style.display = "none"; }
+    else {
+      hint.style.display = "block"; hint.textContent = "区分をタップすると、その中のカテゴリ別に見られます。区分は「その他」→「区分」ページで振り分けられます。";
+      el.innerHTML = ["m","y","z"].map(function(t){
+        var open = !!bdTierOpen[t], row = '<div class="bl-row bl-clickable" data-bdt="' + t + '"><div class="bl-top"><span><i class="bl-dot" style="background:' + COL[t] + '"></i>' + (open ? "▾ " : "▸ ") + TIER_NAME[t] + '</span><span>' + yen(T[t].n) + ' <small class="bl-pct">' + pct(T[t].n) + '</small></span></div><div class="bl-track"><div class="bl-fill" style="width:' + (total ? T[t].n / total * 100 : 0) + '%;background:' + COL[t] + ';"></div></div></div>';
+        if (open) {
+          Object.keys(T[t].cats).sort(function(a,b){ return T[t].cats[b] - T[t].cats[a]; }).forEach(function(c){ row += '<div class="cat-row sub-row"><span class="cat-name">└ ' + esc(c) + '</span><span class="cat-amt">' + yen(T[t].cats[c]) + '</span></div>'; });
+          if (T[t].hid) row += '<div class="cat-row sub-row"><span class="cat-name">└ 相手の分（内訳は非表示）</span><span class="cat-amt">' + yen(T[t].hid) + '</span></div>';
+        }
+        return row;
+      }).join("");
+      el.querySelectorAll("[data-bdt]").forEach(function(r){ r.addEventListener("click", function(){ var t = r.getAttribute("data-bdt"); bdTierOpen[t] = !bdTierOpen[t]; renderBreakdown(); }); });
+    }
+    try {
+      var ctx = document.getElementById("chartBreakdown").getContext("2d");
+      if (chartBreakdown) chartBreakdown.destroy();
+      if (!total) { chartBreakdown = null; ctx.clearRect(0,0,9999,9999); return; }
+      var ts = ["m","y","z"].filter(function(t){ return T[t].n > 0; });
+      chartBreakdown = new Chart(ctx, { type: "doughnut",
+        data: { labels: ts.map(function(t){ return TIER_NAME[t]; }), datasets: [{ data: ts.map(function(t){ return T[t].n; }), backgroundColor: ts.map(function(t){ return COL[t]; }), borderColor: "#FFFCF5", borderWidth: 3, hoverOffset: 4 }] },
+        options: { responsive:true, maintainAspectRatio:false, cutout: "64%", plugins: { legend: { display: false }, tooltip: { callbacks: { label: function(c){ return " " + c.label + "：" + yen(c.parsed) + "（" + pct(c.parsed) + "）"; } } } } },
+        plugins: [{ id: "centerText", afterDraw: function(chart){
+          var c = chart.ctx, a = chart.chartArea; if (!a) return;
+          var x = (a.left + a.right) / 2, y = (a.top + a.bottom) / 2;
+          c.save(); c.textAlign = "center"; c.textBaseline = "middle";
+          c.fillStyle = "#8D8496"; c.font = "700 11px 'Zen Kaku Gothic New', sans-serif"; c.fillText(scopeTxt + "支出（区分別）", x, y - 14);
+          c.fillStyle = "#2B2133"; c.font = "800 19px 'Zen Kaku Gothic New', sans-serif"; c.fillText(yen(total), x, y + 8);
+          c.restore();
+        } }] });
+    } catch(err) { console.error("chartBreakdown tier failed:", err); }
+  }
+  var _rbTier = renderBreakdown;
+  renderBreakdown = function(){
+    var bar = document.getElementById("bdModeBar");
+    if (bar) { bar.style.display = breakdownType === "expense" ? "flex" : "none"; bar.querySelectorAll("button").forEach(function(b){ b.classList.toggle("active", b.dataset.bdmode === bdMode); }); }
+    if (bdMode === "tier" && breakdownType === "expense") {
+      document.querySelectorAll('[data-bdtype]').forEach(function(b){ b.classList.toggle("active", b.dataset.bdtype === breakdownType); });
+      document.querySelectorAll('[data-bdscope]').forEach(function(b){ b.classList.toggle("active", b.dataset.bdscope === breakdownScope); });
+      document.getElementById("breakdownPeriodLabel").textContent = cursorLabel(navCursor);
+      try { renderBreakdownTier(); } catch(e) { console.error(e); }
+      return;
+    }
+    var hint = document.getElementById("breakdownHint"); if (hint) hint.textContent = "カテゴリをタップすると、その中の小カテゴリ別に見られます。";
+    return _rbTier.apply(this, arguments);
+  };
+  (function(){
+    var bar = document.getElementById("bdModeBar"); if (!bar) return;
+    bar.addEventListener("click", function(ev){ var b = ev.target.closest("button"); if (!b) return; bdMode = b.dataset.bdmode; try { localStorage.setItem("kakeibo_bd_mode", bdMode); } catch(e) {} renderBreakdown(); });
+  })();
 
   // ---- 年間予算（前年の支出の○％・繰越） ----
   function budAnnCfg(){ var a = settings.budAnnual || {}; return { on: !!a.on, pct: Number(a.pct) > 0 ? Number(a.pct) : 80 }; }
